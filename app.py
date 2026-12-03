@@ -7,7 +7,7 @@ from flask import Flask, request, jsonify, send_from_directory
 ROOT = Path(__file__).resolve().parent
 BOTS = json.loads((ROOT / "bots.json").read_text(encoding="utf-8"))
 app = Flask(__name__, static_folder=None)
-app.config["MAX_CONTENT_LENGTH"] = 16384
+app.config["MAX_CONTENT_LENGTH"] = 65536
 
 @app.get("/")
 def home():
@@ -38,6 +38,12 @@ def chat():
         return jsonify(error="بوت غير موجود"), 404
     if not isinstance(message, str) or not message.strip() or len(message) > 2000:
         return jsonify(error="الرسالة يجب أن تكون بين 1 و2000 حرف"), 400
+    history = body.get("history", [])
+    if not isinstance(history, list) or len(history) > 6:
+        return jsonify(error="سجل محادثة غير صالح"), 400
+    for item in history:
+        if not isinstance(item, dict) or item.get("role") not in ("user", "assistant") or not isinstance(item.get("content"), str) or len(item["content"]) > 4000:
+            return jsonify(error="سجل محادثة غير صالح"), 400
     api_key, model = os.getenv("OPENAI_API_KEY"), os.getenv("OPENAI_MODEL")
     if not api_key or not model:
         return jsonify(error="خدمة الذكاء الاصطناعي غير مهيأة"), 503
@@ -55,7 +61,7 @@ def chat():
         from openai import OpenAI
         client = OpenAI(api_key=api_key, timeout=25.0, max_retries=0)
         result = client.responses.create(model=model, instructions=instructions,
-            input=message.strip(), max_output_tokens=400, store=False)
+            input=[{"role": item["role"], "content": item["content"]} for item in history] + [{"role": "user", "content": message.strip()}], max_output_tokens=400, store=False)
         if not result.output_text:
             return jsonify(error="لم يصل رد نصي"), 502
         return jsonify(reply=result.output_text)
